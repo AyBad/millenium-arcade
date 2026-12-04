@@ -75,9 +75,75 @@ body.nopad.light{background:#efe6cf}
 </div>
 <div id="opt" class="hide"><div id="optBody"></div></div>
 <script>
+// Syphax Apps : compteurs anonymes (ouvertures, parties, pubs) + réglages à distance (annonce, maintenance, version minimale)
+(function () {
+// Syphax Apps : statistiques anonymes et réglages à distance (annonce, maintenance, version minimale).
+// Aucune donnée personnelle et aucun identifiant : l'application ajoute seulement +1 à des compteurs du jour
+// (ouvertures, utilisations, pubs, achats), visibles en total dans la console d'administration Syphax Apps.
+// Elle lit aussi les réglages de l'application (annonce, maintenance, version minimale) et les affiche elle-même.
+//
+//   syphaxStart("passforge", "1.3.1");   // à l'ouverture
+//   syphaxCount("uses");                 // une utilisation (mot de passe généré, document signé, partie jouée)
+//   syphaxCount("ads");                  // une publicité vue
+//   syphaxCount("buys"); syphaxCount("buy_cents", 299);   // un achat de 2,99 €
+const DB = "https://firestore.googleapis.com/v1/projects/kawarjia-1ede9/databases/(default)/documents";
+const KEY = "AIzaSyCyl3mLfogX8iclmxlgA1r415bwYV6ZRK8";
+let APP = null;
+
+const day = () => new Date(Date.now() + 3600e3).toISOString().slice(0, 10).replace(/-/g, "");
+const get = k => { try { return localStorage.getItem("sx_" + k); } catch (e) { return null; } };
+const set = (k, v) => { try { localStorage.setItem("sx_" + k, v); } catch (e) { } };
+const fr = (navigator.language || "fr").toLowerCase().startsWith("fr");
+
+// ajoute n au compteur du jour (en arrière-plan : ne bloque jamais l'application, ignore les erreurs)
+function syphaxCount(field, n = 1) {
+  if (!APP || !n) return;
+  try {
+    fetch(DB + ":commit?key=" + KEY, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ writes: [{ transform: { document: "projects/kawarjia-1ede9/databases/(default)/documents/appstats/" + APP + "_" + day(), fieldTransforms: [{ fieldPath: field, increment: { integerValue: String(Math.round(n)) } }] } }] })
+    }).catch(() => { });
+  } catch (e) { }
+}
+
+const newer = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) != (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+
+function box(text, button, onClick, blocking) {
+  const d = document.createElement("div");
+  d.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,Roboto,sans-serif";
+  const c = document.createElement("div");
+  c.style.cssText = "background:#fff;color:#1b1d29;border-radius:18px;max-width:420px;width:100%;padding:22px;box-shadow:0 10px 40px rgba(0,0,0,.35);text-align:center;font-size:16px;line-height:1.5;white-space:pre-wrap";
+  c.textContent = text; d.appendChild(c);
+  if (button) {
+    const b = document.createElement("button"); b.textContent = button;
+    b.style.cssText = "display:block;width:100%;margin-top:18px;padding:13px;border:0;border-radius:12px;background:#2463e8;color:#fff;font-size:16px;font-weight:700";
+    b.onclick = () => { if (!blocking) d.remove(); onClick && onClick(); }; c.appendChild(b);
+  }
+  document.body.appendChild(d);
+}
+
+// à l'ouverture : compte l'ouverture (et la première installation), puis applique les réglages de l'application
+async function syphaxStart(app, version) {
+  APP = app;
+  if (!get("seen")) { set("seen", "1"); syphaxCount("new_users"); }
+  syphaxCount("opens");
+  try {
+    const r = await fetch(DB + "/appconfig/" + app + "?key=" + KEY); if (!r.ok) return null;
+    const f = (await r.json()).fields || {}, v = k => (f[k] && f[k].stringValue) || "";
+    const open = () => { if (v("store")) window.open(v("store"), "_system"); };
+    if (v("maintenance") == "1") { box(v("mmsg") || (fr ? "L'application est en maintenance. Revenez dans quelques instants." : "The app is under maintenance. Please come back in a moment."), null, null, true); return f; }
+    if (v("minver") && newer(v("minver"), version)) { box(fr ? "Une nouvelle version est disponible. Mettez l'application à jour pour continuer." : "A new version is available. Please update the app to continue.", fr ? "Mettre à jour" : "Update", open, true); return f; }
+    if (v("aon") == "1" && v("announce") && get("ann") != v("ats")) { set("ann", v("ats")); box(v("announce"), "OK"); }
+    return f;
+  } catch (e) { return null; }
+}
+window.syphaxStart = syphaxStart; window.syphaxCount = syphaxCount;
+})();
+</script>
+<script>
 "use strict";
 // ================= MOTEUR =================
-var APP_VERSION = '0.4';
+var APP_VERSION = '0.5';
 const W=256;let H=240;
 const cv=document.getElementById('cv');let ctx=cv.getContext('2d');
 ctx.imageSmoothingEnabled=false;
@@ -164,7 +230,7 @@ function addJeton(k){const s=jetState();s.n=Math.min(JET.max,s.n+k);if(s.n>=JET.
 const COIN=['..OOOOO..','.OYYYYYO.','OYWYYYYBO','OYWYOYYBO','OYYYOYYBO','OYYYOYYBO','OYYYYYBBO','.OBBBBBO.','..OOOOO..'];
 function drawCoin(x,y){spr(COIN,{Y:C.yel,W:C.wht,O:C.dbr,B:C.brn},x,y);}
 function fmtMs(ms){const s=Math.ceil(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
-function startGame(i){if(!useJeton())return false;store.set('lastSel',i);jingle([523,784,1046],70);go(GAMES[i].make());return true;}
+function startGame(i){if(!useJeton())return false;syphaxCount('uses');store.set('lastSel',i);jingle([523,784,1046],70);go(GAMES[i].make());return true;}
 
 // ================= JEU 1 : TANK FORT =================
 const ITEM_SPR={
@@ -862,17 +928,17 @@ const Ads={ok:false,on:false,created:false,overs:0,A:null,
   try{if(want&&!this.on){this.on=true;const p=this.created?this.A.resumeBanner():this.A.showBanner({adId:ADMOB.banner,adSize:'ADAPTIVE_BANNER',position:'BOTTOM_CENTER',margin:0,isTesting:ADMOB.testing});this.created=true;if(p&&p.catch)p.catch(()=>{});}
    else if(!want&&this.on){this.on=false;const p=this.A.hideBanner();if(p&&p.catch)p.catch(()=>{});}}catch(e){}},
  reward(cb){if(!this.ok||this.busy){cb(false);return;}this.busy=true;const A=this.A;
-  Promise.resolve().then(()=>A.prepareRewardVideoAd({adId:ADMOB.reward,isTesting:ADMOB.testing})).then(()=>A.showRewardVideoAd()).then(r=>{this.busy=false;cb(!!r&&(r.amount>0||!!r.type));},()=>{this.busy=false;cb(false);});},
+  Promise.resolve().then(()=>A.prepareRewardVideoAd({adId:ADMOB.reward,isTesting:ADMOB.testing})).then(()=>A.showRewardVideoAd()).then(r=>{this.busy=false;const ok=!!r&&(r.amount>0||!!r.type);if(ok)syphaxCount('ads');cb(ok);},()=>{this.busy=false;cb(false);});},
  testBanner(){if(!this.ok)return;try{const p=this.A.showBanner({adId:ADMOB.banner,adSize:'ADAPTIVE_BANNER',position:'TOP_CENTER',margin:0,isTesting:true});this.created=true;this.on=true;if(p&&p.catch)p.catch(()=>{});}catch(e){}},
  testInter(){if(!this.ok)return;try{Promise.resolve(this.A.prepareInterstitial({adId:ADMOB.inter,isTesting:true})).then(()=>this.A.showInterstitial()).catch(()=>{});}catch(e){}},
- gameOver(){if(!this.ok||isPro()||!ADMOB.everyGameOver)return;if(++this.overs%ADMOB.everyGameOver!==0)return;try{const p=this.A.showInterstitial();if(p&&p.then)p.then(()=>this.prep(),()=>this.prep());}catch(e){}},
+ gameOver(){if(!this.ok||isPro()||!ADMOB.everyGameOver)return;if(++this.overs%ADMOB.everyGameOver!==0)return;try{const p=this.A.showInterstitial();if(p&&p.then)p.then(()=>{syphaxCount('ads');this.prep();},()=>this.prep());}catch(e){}},
  off(){if(this.ok&&this.created){try{this.A.removeBanner();}catch(e){}}this.ok=false;this.on=false;}};
 
 // ================= SCÈNE D'OUVERTURE =================
 class Intro{
  constructor(){this.t=0;this.stars=[];for(let i=0;i<90;i++)this.stars.push({a:rnd(0,Math.PI*2),d:rnd(2,140),s:rnd(0.6,1.6)});}
  tap(){if(this.t>10)this.done();}
- done(){go(new Menu());if(!Ads.started){Ads.started=true;Ads.init();}}
+ done(){go(new Menu());if(!Ads.started){Ads.started=true;Ads.init();syphaxStart('arcade',APP_VERSION);}}
  update(){this.t++;if(this.t===95)jingle([523,659,784,1046],80);if(this.t>10&&(edge('a')||edge('start')||edge('b')))this.done();
   const sp=this.t<90?0.6:2.2;for(const s of this.stars){s.d+=s.s*sp*(1+s.d/60);if(s.d>190){s.d=rnd(1,8);s.a=rnd(0,Math.PI*2);}}}
  draw(){const T=TH_(),t=this.t,oy=Math.round((H-240)/2);rect(0,0,W,H,T.bg);
@@ -901,6 +967,7 @@ const LEGAL=()=>`<h3>Mentions légales</h3>
 <p><b>Propriété intellectuelle :</b> les jeux, graphismes, sons et textes de Millénium Arcade sont des créations originales de ${EDITEUR.marque}. Les jeux s'inspirent de grands genres de l'arcade des années 80 ; ils n'ont aucun lien avec les éditeurs d'autres jeux et ne reprennent ni leurs noms, ni leurs personnages, ni leurs graphismes.</p>
 <h3>Données personnelles</h3>
 <p>L'application ne demande aucun compte et ne collecte aucune donnée personnelle. Les meilleurs scores et les réglages (thème, son) sont enregistrés uniquement sur votre appareil.</p>
+<p><b>Statistiques anonymes :</b> l'application envoie seulement des compteurs du jour (nombre d'ouvertures, de parties et de publicités vues), sans aucun identifiant, et lit les annonces de l'éditeur.</p>
 <p><b>Publicité (application Android) :</b> la version gratuite affiche des publicités fournies par Google AdMob. Google peut utiliser l'identifiant publicitaire de l'appareil pour mesurer et personnaliser les annonces. Votre consentement est demandé au premier lancement (RGPD) et peut être modifié dans « Confidentialité des annonces ». Les publicités vidéo sont toujours facultatives : elles servent uniquement à gagner un jeton. Le mode Pro supprime toute publicité. Politique de confidentialité de Google : policies.google.com/privacy</p>
 <p>Pour toute question sur vos données, contactez l'éditeur. Vous pouvez aussi saisir la CNIL (www.cnil.fr).</p>`;
 const ABOUT=()=>`<h3>Millénium Arcade</h3><p>Version ${APP_VERSION}<br>© 2026 ${EDITEUR.marque}</p>
